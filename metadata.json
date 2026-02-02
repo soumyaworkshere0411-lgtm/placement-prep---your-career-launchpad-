@@ -1,0 +1,8 @@
+{
+  "name": "Placement Prep - Your Career Launchpad",
+  "description": "A centralized, curated resource platform for students to systematically prepare for campus placements, featuring DSA sheets, aptitude guides, interview tips, and progress tracking.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone"
+  ]
+}

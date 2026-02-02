@@ -1,0 +1,403 @@
+
+import React, { useMemo, useState } from 'react';
+import { StudentProfile, Resource, CategoryType } from '../../types';
+import { 
+  Users, 
+  Search, 
+  ChevronRight, 
+  BookOpenCheck, 
+  TrendingDown, 
+  TrendingUp,
+  AlertCircle,
+  Trophy,
+  Filter,
+  ArrowUpDown,
+  MoreHorizontal,
+  Bot,
+  X,
+  Mail,
+  Calendar,
+  CheckCircle2,
+  Clock
+} from 'lucide-react';
+import { 
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell,
+  RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar
+} from 'recharts';
+
+// TeacherDashboardProps: { students, resources }
+
+const TeacherDashboard = ({ students, resources }) => {
+  const [searchTerm, setSearchTerm] = useState('');
+  const [sortBy, setSortBy] = useState<'name' | 'progress'>('progress');
+  const [statusFilter, setStatusFilter] = useState<'All' | 'Stable' | 'Moderate' | 'At Risk'>('All');
+  const [selectedStudent, setSelectedStudent] = useState<StudentProfile | null>(null);
+
+  const totalStudents = students.length;
+  const totalResources = resources.length;
+  
+  const averageCompletion = useMemo(() => {
+    const totalComp = students.reduce((acc, s) => acc + s.progress.completedIds.length, 0);
+    return totalResources > 0 ? Math.round((totalComp / (totalStudents * totalResources)) * 100) : 0;
+  }, [students, totalResources, totalStudents]);
+
+  const cohortCategoryMastery = useMemo(() => {
+    return Object.values(CategoryType).map(category => {
+      const categoryResources = resources.filter(r => r.category === category);
+      const categoryResourceIds = categoryResources.map(r => r.id);
+      
+      const totalPossible = students.length * categoryResources.length;
+      const totalCompleted = students.reduce((acc, student) => {
+        const completedInCategory = student.progress.completedIds.filter(id => categoryResourceIds.includes(id));
+        return acc + completedInCategory.length;
+      }, 0);
+
+      const score = totalPossible > 0 ? Math.round((totalCompleted / totalPossible) * 100) : 0;
+      
+      return {
+        subject: category.split(' ')[0],
+        A: score,
+        fullMark: 100
+      };
+    });
+  }, [students, resources]);
+
+  const lowestCategory = useMemo(() => {
+    return [...cohortCategoryMastery].sort((a, b) => a.A - b.A)[0];
+  }, [cohortCategoryMastery]);
+
+  const bottlenecks = useMemo(() => {
+    return resources.map(res => {
+      const completionCount = students.filter(s => s.progress.completedIds.includes(res.id)).length;
+      return { ...res, completionRate: Math.round((completionCount / totalStudents) * 100) };
+    })
+    .sort((a, b) => a.completionRate - b.completionRate)
+    .slice(0, 3);
+  }, [resources, students, totalStudents]);
+
+  const filteredStudents = useMemo(() => {
+    return students
+      .filter(s => {
+        const matchesSearch = s.name.toLowerCase().includes(searchTerm.toLowerCase());
+        const percentage = Math.round((s.progress.completedIds.length / totalResources) * 100);
+        const status = percentage > 60 ? 'Stable' : percentage > 30 ? 'Moderate' : 'At Risk';
+        const matchesStatus = statusFilter === 'All' || status === statusFilter;
+        return matchesSearch && matchesStatus;
+      })
+      .sort((a, b) => {
+        if (sortBy === 'name') return a.name.localeCompare(b.name);
+        return b.progress.completedIds.length - a.progress.completedIds.length;
+      });
+  }, [students, searchTerm, sortBy, statusFilter, totalResources]);
+
+  const COLORS = ['#6366f1', '#a855f7', '#ec4899', '#f59e0b', '#10b981'];
+
+  return (
+    <div className="max-w-7xl mx-auto space-y-10 animate-in fade-in duration-700 pb-20">
+      {/* Header */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm">
+        <div>
+          <h1 className="text-4xl font-extrabold text-slate-900 tracking-tight">Batch Command Center</h1>
+          <p className="text-slate-500 mt-2 flex items-center gap-2 font-medium">
+            <Users size={18} className="text-indigo-600" /> Currently managing <span className="text-indigo-600 font-black">{totalStudents}</span> candidates
+          </p>
+        </div>
+        <div className="flex gap-3">
+          <button className="flex items-center gap-2 px-6 py-3 bg-indigo-600 text-white rounded-2xl text-sm font-bold hover:bg-indigo-700 transition-all shadow-xl shadow-indigo-100 active:scale-95">
+            <Calendar size={18} /> Schedule Doubt Class
+          </button>
+          <button className="flex items-center gap-2 px-6 py-3 bg-slate-900 text-white rounded-2xl text-sm font-bold hover:bg-slate-800 transition-all shadow-xl shadow-slate-200 active:scale-95">
+            Generate Report
+          </button>
+        </div>
+      </div>
+
+      {/* KPI Section */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
+        <KPIItem icon={<Users />} label="Cohort Size" value={totalStudents.toString()} sub="Batch 2025-A" positive={true} />
+        <KPIItem icon={<BookOpenCheck />} label="Batch Mastery" value={`${averageCompletion}%`} sub="Avg. Completion" positive={true} />
+        <KPIItem icon={<Trophy />} label="Top Performers" value={students.filter(s => (s.progress.completedIds.length / totalResources) > 0.6).length.toString()} sub="> 60% Progress" positive={true} />
+        <KPIItem icon={<AlertCircle />} label="At Risk" value={students.filter(s => (s.progress.completedIds.length / totalResources) < 0.3).length.toString()} sub="< 30% Progress" positive={false} />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+        
+        {/* Radar Mastery */}
+        <div className="lg:col-span-5 bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm flex flex-col">
+          <h3 className="text-xl font-bold text-slate-900 mb-2">Cohort Competency</h3>
+          <p className="text-xs text-slate-400 mb-10 uppercase font-black tracking-widest">Aggregate Mastery Levels</p>
+          <div className="h-[350px] w-full mt-auto">
+            <ResponsiveContainer width="100%" height="100%">
+              <RadarChart cx="50%" cy="50%" outerRadius="80%" data={cohortCategoryMastery}>
+                <PolarGrid stroke="#f1f5f9" />
+                <PolarAngleAxis dataKey="subject" tick={{ fill: '#64748b', fontSize: 10, fontWeight: 800 }} />
+                <Radar
+                  name="Cohort Score"
+                  dataKey="A"
+                  stroke="#6366f1"
+                  fill="#6366f1"
+                  fillOpacity={0.5}
+                />
+                <Tooltip 
+                  contentStyle={{ borderRadius: '16px', border: 'none', boxShadow: '0 20px 25px -5px rgb(0 0 0 / 0.1)', padding: '12px' }} 
+                  itemStyle={{ fontWeight: 800, color: '#6366f1' }}
+                />
+              </RadarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        {/* Bottlenecks and AI */}
+        <div className="lg:col-span-7 flex flex-col gap-8">
+          <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm flex-1">
+            <div className="flex justify-between items-start mb-8">
+              <div>
+                <h3 className="text-xl font-bold text-slate-900">Resource Bottlenecks</h3>
+                <p className="text-sm text-slate-400 font-medium">Resources with critical drop-off rates</p>
+              </div>
+              <div className="p-2 bg-rose-50 text-rose-500 rounded-xl"><TrendingDown size={20} /></div>
+            </div>
+            <div className="space-y-4">
+              {bottlenecks.map((res, i) => (
+                <div key={res.id} className="flex items-center gap-6 p-5 rounded-3xl bg-slate-50 border border-slate-100 hover:border-indigo-200 transition-all group">
+                  <div className={`w-14 h-14 rounded-2xl flex items-center justify-center font-black text-white shadow-lg ${COLORS[i % COLORS.length]}`}>
+                    {res.completionRate}%
+                  </div>
+                  <div className="flex-1">
+                    <h4 className="font-bold text-slate-900 group-hover:text-indigo-600 transition-colors">{res.title}</h4>
+                    <p className="text-xs text-slate-500 mt-1 font-bold uppercase tracking-tighter">{res.category} • {res.difficulty}</p>
+                  </div>
+                  <ChevronRight size={20} className="text-slate-300 group-hover:text-indigo-600 group-hover:translate-x-1 transition-all" />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-indigo-600 p-8 rounded-[2rem] text-white shadow-xl shadow-indigo-100 flex items-start gap-6 relative overflow-hidden group">
+            <div className="absolute -right-10 -bottom-10 w-40 h-40 bg-white/10 rounded-full blur-3xl group-hover:scale-150 transition-transform duration-1000"></div>
+            <div className="p-4 bg-white/10 backdrop-blur-md rounded-2xl border border-white/20 shrink-0"><Bot size={32} /></div>
+            <div className="relative z-10">
+              <p className="text-sm font-black uppercase tracking-widest opacity-80 mb-2">Automated Insight</p>
+              <p className="text-lg font-bold leading-tight">
+                Batch mastery in <span className="bg-white/20 px-2 py-0.5 rounded-lg underline underline-offset-4 decoration-2">{lowestCategory?.subject}</span> is below 40%. 
+              </p>
+              <p className="mt-3 text-indigo-100 font-medium text-sm leading-relaxed">
+                I've identified 3 "At Risk" students who haven't started this category. Would you like me to send them a nudge?
+              </p>
+              <button className="mt-4 px-6 py-2 bg-white text-indigo-600 rounded-xl text-xs font-black uppercase hover:bg-indigo-50 transition-colors active:scale-95">
+                Send Nudge
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Tracker */}
+        <div className="lg:col-span-12 bg-white rounded-[2.5rem] border border-slate-200 shadow-sm overflow-hidden">
+          <div className="p-10 border-b border-slate-100 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6 bg-slate-50/50">
+            <div>
+              <h3 className="text-2xl font-black text-slate-900">Candidate Tracker</h3>
+              <p className="text-sm text-slate-500 font-medium">Real-time individual performance monitoring</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-4 w-full sm:w-auto">
+              <div className="relative flex-1 sm:min-w-[250px]">
+                <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input 
+                  type="text" 
+                  placeholder="Search candidate..."
+                  className="w-full pl-12 pr-4 py-3 bg-white border border-slate-200 rounded-2xl text-sm text-slate-900 placeholder:text-slate-400 focus:ring-2 focus:ring-indigo-500 transition-all outline-none font-medium"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                />
+              </div>
+              
+              <div className="flex bg-white border border-slate-200 p-1 rounded-2xl">
+                {['All', 'Stable', 'At Risk'].map((f) => (
+                  <button
+                    key={f}
+                    onClick={() => setStatusFilter(f)}
+                    className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${statusFilter === f ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500 hover:text-slate-900'}`}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
+
+              <button 
+                onClick={() => setSortBy(prev => prev === 'name' ? 'progress' : 'name')}
+                className="p-3 bg-white border border-slate-200 rounded-2xl text-slate-600 hover:bg-slate-50 transition-colors shadow-sm"
+              >
+                <ArrowUpDown size={20} />
+              </button>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-slate-50/30 border-b border-slate-100">
+                  <th className="px-10 py-6 text-[10px] font-black text-slate-400 uppercase tracking-widest">Candidate</th>
+                  <th className="px-10 py-6 text-[10px] font-black text-slate-400 uppercase tracking-widest">Curriculum Progress</th>
+                  <th className="px-10 py-6 text-[10px] font-black text-slate-400 uppercase tracking-widest text-center">Solved</th>
+                  <th className="px-10 py-6 text-[10px] font-black text-slate-400 uppercase tracking-widest text-center">Status</th>
+                  <th className="px-10 py-6 text-[10px] font-black text-slate-400 uppercase tracking-widest text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredStudents.map((s) => {
+                  const percentage = Math.round((s.progress.completedIds.length / totalResources) * 100);
+                  const status = percentage > 60 ? 'Stable' : percentage > 30 ? 'Moderate' : 'At Risk';
+                  return (
+                    <tr key={s.id} className="hover:bg-slate-50/50 transition-colors group">
+                      <td className="px-10 py-6">
+                        <div className="flex items-center gap-4">
+                          <div className={`w-12 h-12 rounded-2xl flex items-center justify-center text-sm font-black shadow-sm ${status === 'Stable' ? 'bg-indigo-100 text-indigo-700' : status === 'Moderate' ? 'bg-amber-100 text-amber-700' : 'bg-rose-100 text-rose-700'}`}>
+                            {s.name.split(' ').map(n => n[0]).join('')}
+                          </div>
+                          <div>
+                            <p className="text-sm font-black text-slate-900">{s.name}</p>
+                            <p className="text-[10px] text-slate-400 font-bold uppercase tracking-tighter">Candidate ID: {s.id.toUpperCase()}</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-10 py-6 min-w-[250px]">
+                        <div className="flex items-center gap-4">
+                          <div className="flex-1 h-2.5 bg-slate-100 rounded-full overflow-hidden shadow-inner">
+                            <div 
+                              className={`h-full rounded-full transition-all duration-1000 shadow-sm ${status === 'Stable' ? 'bg-indigo-600' : status === 'Moderate' ? 'bg-amber-500' : 'bg-rose-500'}`} 
+                              style={{ width: `${percentage}%` }}
+                            />
+                          </div>
+                          <span className="text-xs font-black text-slate-600">{percentage}%</span>
+                        </div>
+                      </td>
+                      <td className="px-10 py-6 text-center">
+                        <span className="text-sm font-black text-slate-800">{s.progress.completedIds.length}</span>
+                        <span className="text-xs text-slate-400 font-bold ml-1">/ {totalResources}</span>
+                      </td>
+                      <td className="px-10 py-6 text-center">
+                        <span className={`px-4 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider border shadow-sm ${
+                          status === 'Stable' ? 'bg-emerald-50 text-emerald-600 border-emerald-100' : 
+                          status === 'Moderate' ? 'bg-amber-50 text-amber-600 border-amber-100' : 
+                          'bg-rose-50 text-rose-600 border-rose-100'
+                        }`}>
+                          {status}
+                        </span>
+                      </td>
+                      <td className="px-10 py-6 text-right">
+                        <div className="flex items-center justify-end gap-2">
+                           <button 
+                             onClick={() => setSelectedStudent(s)}
+                             className="px-4 py-2 bg-slate-100 text-slate-600 text-xs font-black rounded-xl hover:bg-indigo-600 hover:text-white transition-all active:scale-95"
+                           >
+                             Details
+                           </button>
+                           <button className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-xl transition-all">
+                             <MoreHorizontal size={20} />
+                           </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      {/* Student Detail Modal / Drawer */}
+      {selectedStudent && (
+        <div className="fixed inset-0 z-[110] flex items-center justify-end">
+          <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onClick={() => setSelectedStudent(null)}></div>
+          <div className="relative w-full max-w-md h-full bg-white shadow-2xl animate-in slide-in-from-right duration-500 flex flex-col">
+            <div className="p-8 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
+              <div className="flex items-center gap-4">
+                <div className="w-14 h-14 bg-indigo-600 text-white rounded-2xl flex items-center justify-center font-black text-xl shadow-lg shadow-indigo-100">
+                  {selectedStudent.name.split(' ').map(n => n[0]).join('')}
+                </div>
+                <div>
+                  <h3 className="text-xl font-black text-slate-900">{selectedStudent.name}</h3>
+                  <p className="text-xs text-slate-400 font-bold uppercase tracking-widest">In-depth Profile</p>
+                </div>
+              </div>
+              <button onClick={() => setSelectedStudent(null)} className="p-2 hover:bg-slate-200 rounded-xl transition-colors"><X size={24} /></button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-8 space-y-10">
+              <div className="grid grid-cols-2 gap-4">
+                <div className="bg-slate-50 p-6 rounded-3xl border border-slate-100">
+                   <p className="text-[10px] font-black text-slate-400 uppercase mb-1">Completion</p>
+                   <p className="text-2xl font-black text-slate-900">{Math.round((selectedStudent.progress.completedIds.length / totalResources) * 100)}%</p>
+                </div>
+                <div className="bg-slate-50 p-6 rounded-3xl border border-slate-100">
+                   <p className="text-[10px] font-black text-slate-400 uppercase mb-1">Items Solved</p>
+                   <p className="text-2xl font-black text-slate-900">{selectedStudent.progress.completedIds.length}/{totalResources}</p>
+                </div>
+              </div>
+
+              <div>
+                <h4 className="text-sm font-black text-slate-900 uppercase tracking-widest mb-6 flex items-center gap-2">
+                   <CheckCircle2 size={16} className="text-emerald-500" /> Completed Modules
+                </h4>
+                <div className="space-y-3">
+                  {selectedStudent.progress.completedIds.map(id => {
+                    const res = resources.find(r => r.id === id);
+                    return (
+                      <div key={id} className="flex items-center justify-between p-4 bg-emerald-50 rounded-2xl border border-emerald-100">
+                        <span className="text-sm font-bold text-emerald-800 line-clamp-1">{res?.title}</span>
+                        <span className="text-[10px] font-black text-emerald-600 uppercase">{res?.category}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <h4 className="text-sm font-black text-slate-900 uppercase tracking-widest mb-6 flex items-center gap-2">
+                   <Clock size={16} className="text-amber-500" /> Pending Action
+                </h4>
+                <div className="space-y-3">
+                  {resources.filter(r => !selectedStudent.progress.completedIds.includes(r.id)).slice(0, 3).map(res => (
+                    <div key={res.id} className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl border border-slate-100">
+                      <span className="text-sm font-bold text-slate-700 line-clamp-1">{res.title}</span>
+                      <span className="text-[10px] font-black text-amber-600 uppercase">Critical</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="p-8 bg-slate-50 border-t border-slate-100 flex gap-3">
+              <button className="flex-1 flex items-center justify-center gap-2 py-4 bg-indigo-600 text-white rounded-2xl font-black text-sm shadow-xl shadow-indigo-100 hover:bg-indigo-700 transition-all active:scale-95">
+                <Mail size={18} /> Send Nudge
+              </button>
+              <button className="flex-1 flex items-center justify-center gap-2 py-4 bg-white text-slate-900 rounded-2xl border border-slate-200 font-black text-sm hover:bg-slate-50 transition-all active:scale-95">
+                Full History
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const KPIItem = ({ icon, label, value, sub, positive }) => (
+  <div className="bg-white p-8 rounded-[2rem] border border-slate-200 shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300">
+    <div className="flex justify-between items-start mb-6">
+      <div className={`p-4 rounded-2xl shadow-inner ${positive ? 'bg-indigo-50 text-indigo-600' : 'bg-rose-50 text-rose-600'}`}>
+        {React.cloneElement(icon, { size: 24 })}
+      </div>
+      <div className={`text-[10px] font-black uppercase tracking-widest px-3 py-1 rounded-full ${positive ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-600'}`}>
+        {positive ? 'Optimal' : 'Needs Work'}
+      </div>
+    </div>
+    <div>
+      <p className="text-xs font-black text-slate-400 uppercase tracking-widest mb-1">{label}</p>
+      <p className="text-4xl font-black text-slate-900 tracking-tighter mb-2">{value}</p>
+      <p className="text-[10px] text-slate-400 font-bold uppercase tracking-tighter">{sub}</p>
+    </div>
+  </div>
+);
+
+export default TeacherDashboard;
